@@ -1,0 +1,31 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+      http:  # This line is REQUIRED
+        endpoint: "0.0.0.0:4318"
+
+
+processors:
+  batch:
+    send_batch_size: 1000
+    timeout: 10s
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318 # Tempo gateway's OTLP HTTP port
+
+  prometheus:
+    # Exporter for internal collector metrics and Tempo generated metrics
+    endpoint: "0.0.0.0:8889" # Exposes metrics on this port
+
+service:
+  pipelines:
+    traces:
+      receivers: [ otlp ]
+      processors: [ batch ]
+      exporters: [ otlphttp/tempo ]
+    metrics:
+      receivers: [ otlp ]
+      processors: [ batch ]
+      exporters: [ prometheus ] # Send collector metrics to Prometheus endpoint

@@ -1,0 +1,23 @@
+server:
+  http_listen_port: 3200
+  grpc_listen_port: 9095
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+        http:
+
+
+ingester: {}
+
+compactor: {}
+
+querier: {}
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/lib/tempo/data

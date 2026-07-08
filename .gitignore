@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Maven build output
+target/
+
+# Java compiled classes
+*.class
+
+# IDE
+.vscode/settings.json
+*.iml
+.idea/
+
+# Keep distribution JARs (iscoper-runner.jar, opentelemetry-javaagent.jar, lib/*.jar)
+!iscoper-runner.jar
+!opentelemetry-javaagent.jar
+!lib/*.jar

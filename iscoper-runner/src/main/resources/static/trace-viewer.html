@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iScoper — API Trace Viewer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg:       #0b0d12;
+    --surface:  #111520;
+    --border:   #1e2435;
+    --text:     #c8d0e7;
+    --muted:    #4a5272;
+    --accent:   #00e5c0;
+    --accent2:  #6c63ff;
+    --warn:     #ff6b6b;
+    --yellow:   #ffd166;
+    --green:    #06d6a0;
+    --depth0:   #00e5c0;
+    --depth1:   #6c63ff;
+    --depth2:   #f7b731;
+    --depth3:   #fc5c65;
+    --depth4:   #45aaf2;
+    --depth5:   #fd9644;
+    --radius:   6px;
+    --mono:     'JetBrains Mono', monospace;
+    --display:  'Syne', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ───────────────────────────────────────────────────────────── */
+  header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo {
+    font-family: var(--display);
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+  .logo span { color: var(--accent2); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .status-dot.live { background: var(--green); }
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+  .status-label { color: var(--muted); font-size: 11px; }
+  .hdr-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+
+  button {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 5px 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  button.primary:hover { background: #00ffda; }
+  button.danger { border-color: var(--warn); color: var(--warn); }
+  button.danger:hover { background: var(--warn); color: var(--bg); }
+
+  input[type=text] {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    padding: 5px 10px;
+    width: 260px;
+    outline: none;
+  }
+  input[type=text]:focus { border-color: var(--accent2); }
+
+  /* ── Layout ───────────────────────────────────────────────────────────── */
+  .layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    flex: 1;
+    overflow: hidden;
+    height: calc(100vh - 57px);
+  }
+
+  /* ── Sidebar — trace list ─────────────────────────────────────────────── */
+  .sidebar {
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    background: var(--surface);
+  }
+  .sidebar-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--display);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .trace-count {
+    background: var(--accent2);
+    color: white;
+    border-radius: 10px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .trace-item {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.1s;
+    position: relative;
+  }
+  .trace-item:hover { background: rgba(108,99,255,0.08); }
+  .trace-item.active { background: rgba(0,229,192,0.07); border-left: 2px solid var(--accent); }
+  .trace-uri {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .trace-meta {
+    display: flex;
+    gap: 10px;
+    margin-top: 3px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .trace-dur {
+    margin-left: auto;
+    color: var(--yellow);
+    font-weight: 600;
+  }
+  .trace-id { color: var(--muted); }
+  .method-count { color: var(--accent2); }
+
+  /* ── Main panel ───────────────────────────────────────────────────────── */
+  .main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .main-header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .api-badge {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 4px;
+    letter-spacing: 0.05em;
+  }
+  .api-path {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    font-family: var(--display);
+  }
+  .stats-bar {
+    margin-left: auto;
+    display: flex;
+    gap: 20px;
+    font-size: 11px;
+  }
+  .stat { display: flex; flex-direction: column; align-items: flex-end; }
+  .stat-val { color: var(--yellow); font-weight: 700; font-size: 14px; }
+  .stat-lbl { color: var(--muted); font-size: 10px; }
+
+  /* ── Tree view ────────────────────────────────────────────────────────── */
+  .tree-container {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+  }
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 12px;
+    color: var(--muted);
+  }
+  .empty-icon { font-size: 48px; opacity: 0.3; }
+  .empty-title { font-family: var(--display); font-size: 18px; font-weight: 600; }
+  .empty-sub { font-size: 12px; text-align: center; max-width: 320px; line-height: 1.8; }
+
+  .tree-node {
+    display: flex;
+    align-items: flex-start;
+    gap: 0;
+    margin: 1px 0;
+    animation: fadein 0.2s ease;
+  }
+  @keyframes fadein { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; } }
+
+  .tree-indent {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .tree-line {
+    width: 18px;
+    height: 100%;
+    border-left: 1px solid var(--border);
+    margin-left: 8px;
+  }
+  .tree-connector {
+    width: 18px;
+    height: 20px;
+    border-left: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-bottom-left-radius: 2px;
+    margin-left: 8px;
+    flex-shrink: 0;
+    align-self: flex-start;
+    margin-top: 10px;
+  }
+
+  .node-content {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    flex: 1;
+    transition: background 0.1s;
+    cursor: pointer;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .node-content:hover { background: rgba(255,255,255,0.05); }
+
+  .node-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+  .node-method {
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .node-parens { color: var(--muted); font-weight: 300; }
+  .node-subtitle {
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .node-subtitle .cls  { color: rgba(200,208,231,0.55); }
+  .node-subtitle .pkg  { color: rgba(200,208,231,0.28); }
+  .node-class { display: none; } /* removed — shown in subtitle instead */
+  .node-pkg   { display: none; }
+  .entry-tag {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: var(--accent);
+    color: var(--bg);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .controller-tag {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: var(--accent2);
+    color: white;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .service-tag {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgba(247,183,49,0.2);
+    color: var(--yellow);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .repo-tag {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgba(6,214,160,0.15);
+    color: var(--green);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .depth-colors { --d: var(--depth0); }
+
+  /* ── DB Info card ────────────────────────────────────────────────────────── */
+  .db-wrap {
+    display: flex;
+    flex-direction: column;
+    margin: 2px 0 8px 0;
+  }
+  .db-toggle {
+    font-size: 10px;
+    color: var(--green);
+    cursor: pointer;
+    padding: 2px 0 2px 4px;
+    user-select: none;
+    width: fit-content;
+  }
+  .db-toggle:hover { text-decoration: underline; }
+  .db-card {
+    margin-top: 4px;
+    padding: 10px 14px;
+    background: rgba(6,214,160,0.05);
+    border-left: 3px solid rgba(6,214,160,0.3);
+    border-radius: 0 6px 6px 0;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .db-card.hidden { display: none; }
+  .db-op-badge {
+    display: inline-block;
+    font-size: 9px; font-weight: 800; letter-spacing: 0.1em;
+    padding: 2px 8px; border-radius: 3px;
+    width: fit-content;
+  }
+  .db-op-badge.READ  { background: rgba(69,170,242,0.2); color: #45aaf2; }
+  .db-op-badge.WRITE { background: rgba(255,107,107,0.2); color: var(--warn); }
+  .db-row { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+  .db-row-label {
+    font-size: 9px; font-weight: 700; color: var(--muted);
+    letter-spacing: 0.08em; text-transform: uppercase;
+    min-width: 52px; padding-top: 2px;
+  }
+  .db-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .db-chip {
+    font-size: 10px; padding: 2px 7px; border-radius: 3px;
+    border: 1px solid var(--border); color: var(--text);
+    background: rgba(255,255,255,0.03);
+  }
+  .db-chip.table { border-color: rgba(6,214,160,0.3); color: var(--green); }
+  .db-chip.filter { border-color: rgba(247,183,49,0.3); color: var(--yellow); }
+
+  /* ── Spoon panel ─────────────────────────────────────────────────────── */
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    padding: 0 20px;
+    background: var(--surface);
+  }
+  .tab {
+    padding: 10px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .tab-panel { display: none; flex: 1; overflow: hidden; }
+  .tab-panel.active { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Spoon input form ────────────────────────────────────────────────── */
+  .spoon-form {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .spoon-form label { font-size: 10px; color: var(--muted); }
+  .spoon-input-group { display: flex; flex-direction: column; gap: 4px; }
+
+  /* ── Legend ──────────────────────────────────────────────────────────── */
+  .legend {
+    display: flex;
+    gap: 14px;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .legend-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+  }
+
+  /* ── Scrollbar ───────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  /* ── Toast ───────────────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    padding: 10px 18px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all 0.3s;
+    pointer-events: none;
+    z-index: 999;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ── Tests tab ───────────────────────────────────────────────────────── */
+  .tests-grid {
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .test-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: border-color 0.2s;
+    animation: fadein 0.25s ease;
+  }
+  .test-row.passed  { border-color: rgba(6,214,160,0.4); }
+  .test-row.failed  { border-color: rgba(255,107,107,0.5); }
+  .test-row.running { border-color: rgba(108,99,255,0.5); }
+  .test-badge {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.1em;
+    padding: 2px 8px; border-radius: 3px; flex-shrink: 0; width: 58px;
+    text-align: center;
+  }
+  .test-badge.passed  { background: rgba(6,214,160,0.15);  color: var(--green); }
+  .test-badge.failed  { background: rgba(255,107,107,0.15); color: var(--warn);  }
+  .test-badge.running { background: rgba(108,99,255,0.15);  color: var(--accent2);
+                        animation: pulse 1s ease-in-out infinite; }
+  .test-badge.pending { background: rgba(255,255,255,0.05); color: var(--muted); }
+  .test-name  { flex: 1; font-size: 12px; color: var(--text); }
+  .test-count { font-size: 11px; color: var(--accent2); white-space: nowrap; }
+  .test-apis  {
+    font-size: 10px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 360px;
+  }
+
+  /* ── Responsive ──────────────────────────────────────────────────────── */
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { max-height: 220px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <button onclick="window.location.href=window.location.origin"
+          style="font-size:12px;padding:6px 14px;border-radius:6px;
+                 border:1px solid var(--border);background:transparent;
+                 color:var(--muted);cursor:pointer;font-family:var(--mono);"
+          onmouseover="this.style.color='var(--accent)';this.style.borderColor='var(--accent)'"
+          onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border)'">
+    ← Pipeline
+  </button>
+  <div class="logo" style="margin-left:8px">i<span>Sc</span>oper <span style="color:var(--muted);font-weight:400;font-size:14px">Trace Viewer</span></div>
+  <div class="status-dot" id="statusDot"></div>
+  <span class="status-label" id="statusLabel">connecting…</span>
+  <div class="hdr-right">
+    <input type="text" id="serverUrl" value="http://localhost:7070" placeholder="http://localhost:7070">
+    <button class="primary" onclick="connect()">Connect</button>
+    <button onclick="toggleLive()" id="liveBtn">⏸ Pause</button>
+    <button class="danger" onclick="clearTraces()">✕ Clear</button>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- ── Sidebar ───────────────────────────────────────────────────────── -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      Requests
+      <span class="trace-count" id="traceCount">0</span>
+    </div>
+    <div id="traceList"></div>
+  </aside>
+
+  <!-- ── Main ──────────────────────────────────────────────────────────── -->
+  <main class="main">
+    <div class="tabs">
+      <div class="tab active" onclick="showTab('dynamic')">⚡ Dynamic Trace</div>
+      <div class="tab" onclick="showTab('tests')">🧪 Selenium Tests</div>
+      <div class="tab" onclick="showTab('spoon')">🌿 Spoon Static Analysis</div>
+      <div class="tab" onclick="showTab('json')">{ } Raw JSON</div>
+    </div>
+
+    <!-- Dynamic Trace tab -->
+    <div class="tab-panel active" id="tab-dynamic">
+      <div class="main-header" id="mainHeader" style="display:none">
+        <span class="api-badge" id="apiMethod">GET</span>
+        <span class="api-path" id="apiPath">/</span>
+        <div class="stats-bar">
+          <div class="stat">
+            <span class="stat-val" id="statMethods">–</span>
+            <span class="stat-lbl">methods</span>
+          </div>
+          <div class="stat">
+            <span class="stat-val" id="statDur">–</span>
+            <span class="stat-lbl">ms</span>
+          </div>
+        </div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--depth0)"></div> depth 0</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--depth1)"></div> depth 1</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--depth2)"></div> depth 2</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--depth3)"></div> depth 3+</div>
+        <div class="legend-item"><span class="entry-tag">ENTRY</span> API entry point</div>
+        <div class="legend-item"><span class="controller-tag">Controller</span> handles the request</div>
+        <div class="legend-item"><span class="service-tag">Service</span> business logic</div>
+        <div class="legend-item"><span class="repo-tag">Database</span> reads/writes data</div>
+      </div>
+      <div class="tree-container" id="treeContainer">
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon">⚡</div>
+          <div class="empty-title">Waiting for API calls</div>
+          <div class="empty-sub">
+            Start your app with the fixed run.sh, then call any endpoint.<br>
+            Traces appear here in real-time.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tests tab -->
+    <div class="tab-panel" id="tab-tests">
+      <div style="padding:12px 20px;border-bottom:1px solid var(--border);
+                  display:flex;align-items:center;gap:12px;flex-shrink:0;
+                  background:var(--surface)">
+        <span style="font-family:var(--display);font-size:11px;font-weight:600;
+                     color:var(--muted);letter-spacing:0.1em;text-transform:uppercase">
+          Selenium Test Runs
+        </span>
+        <span id="testsRunning" style="font-size:10px;color:var(--accent2)"></span>
+        <span style="margin-left:auto;font-size:10px;color:var(--muted)">
+          Updates live as tests run
+        </span>
+      </div>
+      <div class="tests-grid" id="testsGrid">
+        <div class="empty-state" style="height:200px">
+          <div class="empty-icon">🧪</div>
+          <div class="empty-title">No tests yet</div>
+          <div class="empty-sub">
+            Run <code style="color:var(--accent)">python3 run_tests.py</code>
+            and keep the trace server running.<br>
+            Test results appear here in real-time.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spoon static analysis tab -->
+    <div class="tab-panel" id="tab-spoon">
+      <div class="spoon-form">
+        <div class="spoon-input-group">
+          <label>Server URL</label>
+          <input type="text" id="spoonServer" value="http://localhost:7070" style="width:200px">
+        </div>
+        <div class="spoon-input-group">
+          <label>Fully-Qualified Class</label>
+          <input type="text" id="spoonClass" value="com.sap.iscoper.copy_coverage.controller.CoverageQueryController" style="width:400px">
+        </div>
+        <div class="spoon-input-group">
+          <label>Method Name</label>
+          <input type="text" id="spoonMethod" value="getCopyLinks" style="width:160px">
+        </div>
+        <button class="primary" onclick="runSpoon()" style="align-self:flex-end">▶ Analyze</button>
+      </div>
+      <div class="tree-container" id="spoonContainer">
+        <div class="empty-state">
+          <div class="empty-icon">🌿</div>
+          <div class="empty-title">Spoon Static Analysis</div>
+          <div class="empty-sub">
+            Click <strong>Analyze</strong> to fetch the static call graph<br>
+            from your running app's Spoon endpoint.<br><br>
+            <small style="color:var(--muted)">
+              Requires SpoonCallGraphAnalyzer to be running<br>
+              and exposed via TraceWebServer at /spoon?class=...
+            </small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Raw JSON tab -->
+    <div class="tab-panel" id="tab-json">
+      <div class="tree-container" style="overflow-x:auto">
+        <pre id="rawJson" style="font-size:11px;color:var(--muted);padding:8px"></pre>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── State ─────────────────────────────────────────────────────────────────
+let allTraces = [];
+let selectedId = null;
+let liveMode = true;
+let pollInterval = null;
+let serverUrl = 'http://localhost:7070';
+
+const DEPTH_COLORS = ['#00e5c0','#6c63ff','#f7b731','#fc5c65','#45aaf2','#fd9644','#a29bfe','#74b9ff'];
+
+// ─── Init ───────────────────────────────────────────────────────────────────
+function connect() {
+  serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/$/, '');
+  startPolling();
+  toast('Connecting to ' + serverUrl);
+}
+
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  pollInterval = setInterval(() => { poll(); pollTests(); }, 2000);
+  poll();
+  pollTests();
+}
+
+function toggleLive() {
+  liveMode = !liveMode;
+  const btn = document.getElementById('liveBtn');
+  btn.textContent = liveMode ? '⏸ Pause' : '▶ Live';
+  if (liveMode) startPolling();
+  else { clearInterval(pollInterval); pollInterval = null; }
+}
+
+async function poll() {
+  if (!liveMode) return;
+  try {
+    const r = await fetch(serverUrl + '/traces', { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    setLive(true);
+    if (JSON.stringify(data) !== JSON.stringify(allTraces)) {
+      allTraces = data;
+      renderSidebar();
+      if (liveMode && allTraces.length > 0) {
+        const last = allTraces[allTraces.length - 1];
+        if (selectedId === null || selectedId !== last.id) {
+          selectTrace(last.id);
+        }
+      }
+    }
+  } catch(e) {
+    setLive(false);
+  }
+}
+
+function setLive(live) {
+  const dot = document.getElementById('statusDot');
+  const lbl = document.getElementById('statusLabel');
+  dot.className = 'status-dot' + (live ? ' live' : '');
+  lbl.textContent = live ? 'Live' : 'Disconnected — ' + serverUrl;
+}
+
+// ─── Sidebar ────────────────────────────────────────────────────────────────
+function renderSidebar() {
+  const list = document.getElementById('traceList');
+  document.getElementById('traceCount').textContent = allTraces.length;
+  list.innerHTML = allTraces.slice().reverse().map(t => `
+    <div class="trace-item ${t.id === selectedId ? 'active' : ''}" onclick="selectTrace(${t.id})">
+      <div class="trace-uri">${escH(t.uri)}</div>
+      <div class="trace-meta">
+        <span class="trace-id">#${t.id}</span>
+        <span class="method-count">${t.nodes.length} calls</span>
+        <span class="trace-dur">${t.durationMs > 0 ? t.durationMs + 'ms' : '…'}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ─── Main tree ──────────────────────────────────────────────────────────────
+function selectTrace(id) {
+  selectedId = id;
+  const trace = allTraces.find(t => t.id === id);
+  renderSidebar();
+  if (!trace) return;
+  renderTrace(trace);
+}
+
+function renderTrace(trace) {
+  // Header
+  const hdr = document.getElementById('mainHeader');
+  hdr.style.display = 'flex';
+  document.getElementById('apiPath').textContent = trace.uri;
+  document.getElementById('statMethods').textContent = trace.nodes.length;
+  document.getElementById('statDur').textContent = trace.durationMs > 0 ? trace.durationMs : '?';
+
+  // Tree
+  const container = document.getElementById('treeContainer');
+  const empty = document.getElementById('emptyState');
+  if (empty) empty.remove();
+
+  container.innerHTML = augmentNodes(trace.nodes).map((node, i) => {
+    const color = DEPTH_COLORS[Math.min(node.depth, DEPTH_COLORS.length - 1)];
+    const shortClass = shortClassName(node.class);
+    const shortPkg   = node.class.replace(shortClass, '').replace(/\.$/, '');
+    const tag        = inferTag(node.class, node.method);
+    const indent     = buildIndent(node.depth);
+    const opacity    = node.synthetic ? 'opacity:0.72;' : '';
+
+    // DB info card for repo nodes — plain English, collapsible
+    const dbKey  = `${shortClass}.${node.method}`;
+    const dbInfo = DB_INFO_MAP[dbKey] || null;
+    const dbId   = `db-${i}`;
+    const indentPx = (node.depth * 26) + 48;
+    let dbBlock = '';
+    if (dbInfo) {
+      const opClass = dbInfo.op === 'WRITE' ? 'WRITE' : 'READ';
+      const opLabel = dbInfo.op === 'WRITE' ? '✏️ Writes data' : '📖 Reads data';
+      const tables  = (dbInfo.tables || []).map(
+        t => `<span class="db-chip table">${escH(t)}</span>`).join('');
+      const cols    = (dbInfo.reads || dbInfo.writes || []).map(
+        c => `<span class="db-chip">${escH(c)}</span>`).join('');
+      const filters = (dbInfo.filters || []).map(
+        f => `<span class="db-chip filter">${escH(f)}</span>`).join('');
+      dbBlock = `
+        <div class="db-wrap" style="padding-left:${indentPx}px">
+          <div class="db-toggle" onclick="toggleDb('${dbId}')">
+            🗄 ${opLabel} — tap to see details
+          </div>
+          <div class="db-card hidden" id="${dbId}">
+            <div class="db-row">
+              <span class="db-row-label">Action</span>
+              <div class="db-chips">
+                <span class="db-op-badge ${opClass}">${dbInfo.op}</span>
+              </div>
+            </div>
+            <div class="db-row">
+              <span class="db-row-label">Table</span>
+              <div class="db-chips">${tables}</div>
+            </div>
+            <div class="db-row">
+              <span class="db-row-label">Columns</span>
+              <div class="db-chips">${cols}</div>
+            </div>
+            ${filters ? `` : ''}
+          </div>
+        </div>`;
+    }
+
+    const subtitle = `<span class="cls">${escH(shortClass)}</span>`
+      + (shortPkg ? `&nbsp;<span class="pkg">${escH(shortPkg)}</span>` : '');
+
+    return `
+      <div class="tree-node">
+        ${indent}
+        <div class="node-content" style="${opacity}"
+             title="${escH(node.class)}.${escH(node.method)}()">
+          <div class="depth-marker" style="background:${color};height:32px"></div>
+          ${node.depth === 0 ? '<span class="entry-tag">ENTRY</span>' : ''}
+          ${tag}
+          <div class="node-text">
+            <span class="node-method" style="color:${color}">${escH(node.method)}<span class="node-parens">()</span></span>
+            <span class="node-subtitle">${subtitle}</span>
+          </div>
+        </div>
+        ${dbBlock}
+      </div>`;
+  }).join('');
+
+  // Raw JSON
+  document.getElementById('rawJson').textContent = JSON.stringify(trace, null, 2);
+}
+
+function buildIndent(depth) {
+  if (depth === 0) return '';
+  let html = '';
+  for (let i = 0; i < depth - 1; i++) {
+    html += '<div class="tree-line"></div>';
+  }
+  html += '<div class="tree-connector"></div>';
+  return `<div class="tree-indent">${html}</div>`;
+}
+
+function inferTag(fqClass, method) {
+  const lower = fqClass.toLowerCase();
+  if (lower.includes('controller'))
+    return '<span class="controller-tag">Controller</span>';
+  if (lower.includes('serviceimpl') || lower.includes('service'))
+    return '<span class="service-tag">Service</span>';
+  if (lower.includes('repository') || lower.includes('repo'))
+    return '<span class="repo-tag">Database</span>';
+  return '';
+}
+
+function shortClassName(fq) {
+  if (!fq) return '?';
+  const parts = fq.split('.');
+  return parts[parts.length - 1].replace(/\$\$.*/, '');
+}
+
+// ─── SQL Map (keyed by RepoClass.methodName) ────────────────────────────────
+// ─── DB Info Map — plain English instead of raw SQL ─────────────────────────
+// Each entry: { op, tables, reads, writes, filters }
+const DB_INFO_MAP = {
+  'ISOBTPManageTestPlanRepo.findByAllTestPlanName': {
+    op: 'READ', tables: ['ISO_BTP_MANAGE_TESTPLAN', 'ISO_BTP_MAINTAIN_MAPPING'],
+    reads: ['TP_ID', 'TESTPLAN_NAME', 'STEP_PROCESS_NAME', 'STEP_PROCESS_ID', 'TOOL_TYPE']
+  },
+  'ISOBTPManageTestPlanRepo.findByStepProcessNameAndStepProcessId': {
+    op: 'READ', tables: ['ISO_BTP_MANAGE_TESTPLAN', 'ISO_BTP_MAINTAIN_MAPPING'],
+    reads: ['TP_ID', 'TESTPLAN_NAME', 'STEP_PROCESS_NAME', 'STEP_PROCESS_ID', 'TOOL_TYPE']
+  },
+  'ISOBTPManageTestPlanRepo.findByTpId': {
+    op: 'READ', tables: ['ISO_BTP_MANAGE_TESTPLAN'],
+    reads: ['TP_ID', 'TESTPLAN_NAME', 'STEP_PROCESS_NAME', 'TOOL_TYPE']
+  },
+  'ISOBTPManageTestPlanRepo.findByTpIdIn': {
+    op: 'READ', tables: ['ISO_BTP_MANAGE_TESTPLAN'],
+    reads: ['TP_ID', 'TESTPLAN_NAME', 'STEP_PROCESS_NAME', 'TOOL_TYPE']
+  },
+  'ISOBTPManageTestPlanRepo.findAll': {
+    op: 'READ', tables: ['ISO_BTP_MANAGE_TESTPLAN'],
+    reads: ['All columns'], filters: ['No filter — full table scan']
+  },
+  'ISOBTPSchedSolnTaskRepo.findBySearchedKey': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK', 'ISO_BTP_SCHED_SOLN_CONFIG', 'ISO_BTP_MANAGE_TESTPLAN'],
+    reads: ['TASK_GUID', 'TASK_NAME', 'STATUS', 'TOOL_TYPE', 'CLOUD_RELEASE', 'EXEC_SCHEDULE_DATE', 'TOOL_TYPE']
+  },
+  'ISOBTPSchedSolnTaskRepo.findDistinctTaskName': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    reads: ['TASK_NAME (unique values only)'], filters: []
+  },
+  'ISOBTPSchedSolnTaskRepo.findDistinctNewTPName': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    reads: ['NEW_TPNAME (unique, non-empty)'], filters: ['NEW_TPNAME IS NOT NULL']
+  },
+  'ISOBTPSchedSolnTaskRepo.findDistinctCloudRelease': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    reads: ['CLOUD_RELEASE (unique values)'], filters: []
+  },
+  'ISOBTPSchedSolnTaskRepo.findByTaskName': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    reads: ['All task columns'], filters: ['TASK_NAME = ?']
+  },
+  'ISOBTPSchedSolnTaskRepo.findById': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    reads: ['All task columns'], filters: ['TASK_GUID = ?']
+  },
+  'ISOBTPSchedSolnTaskRepo.save': {
+    op: 'WRITE', tables: ['ISO_BTP_SCHED_SOLN_TASK'],
+    writes: ['TASK_GUID', 'TASK_NAME', 'STATUS', 'TOOL_TYPE', 'EXEC_SCHEDULE_DATE', 'CREATED_BY', 'LAST_MODIFIED_ON']
+  },
+  'ISOBTPSchedSolnConfigRepo.findAll': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_CONFIG'],
+    reads: ['All config columns'], filters: ['No filter']
+  },
+  'ISOBTPSchedSolnConfigRepo.findByTestGuidIn': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_CONFIG'],
+    reads: ['All config columns'], filters: ['TEST_GUID IN (list)']
+  },
+  'ISOBTPSchedSolnConfigRepo.findByTestType': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_CONFIG'],
+    reads: ['All config columns'], filters: ['TEST_TYPE = ?']
+  },
+  'ISOBTPSchedSolnConfigRepo.save': {
+    op: 'WRITE', tables: ['ISO_BTP_SCHED_SOLN_CONFIG'],
+    writes: ['TEST_TYPE', 'CONFIG values']
+  },
+  'ISOBTPSchedSolnNewtpAttrRepo.findByTaskGuidIn': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_NEWTP_ATTR'],
+    reads: ['All attribute columns'], filters: ['TASK_GUID IN (list)']
+  },
+  'ISOBTPSchedSolnNewtpAttrRepo.save': {
+    op: 'WRITE', tables: ['ISO_BTP_SCHED_SOLN_NEWTP_ATTR'],
+    writes: ['TASK_GUID', 'attribute values']
+  },
+  'ISOBTPSchedSolnTaskGroupConfigRepo.findByTaskName': {
+    op: 'READ', tables: ['ISO_BTP_SCHED_SOLN_TASK_GROUP_CONFIG'],
+    reads: ['All group config columns'], filters: ['TASK_NAME = ?']
+  },
+  'ISOBTPMaintainMappingRepository.findByTpId': {
+    op: 'READ', tables: ['ISO_BTP_MAINTAIN_MAPPING'],
+    reads: ['All mapping columns'], filters: ['TP_ID = ?']
+  },
+  'ISOBTPTestCaseDetailsRepo.findByTpId': {
+    op: 'READ', tables: ['ISO_BTP_TESTCASE_DETAILS'],
+    reads: ['All test case columns'], filters: ['TP_ID = ?']
+  },
+};
+
+// ─── Service → Repo injection map ───────────────────────────────────────────
+const SVC_TO_REPO = {
+  'getIsoTestPlan':      [{ repo: 'ISOBTPManageTestPlanRepo',           method: 'findByAllTestPlanName' }],
+  'getScheduleTaskList': [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findBySearchedKey' },
+                          { repo: 'ISOBTPSchedSolnConfigRepo',          method: 'findByTestGuidIn' },
+                          { repo: 'ISOBTPSchedSolnNewtpAttrRepo',       method: 'findByTaskGuidIn' },
+                          { repo: 'ISOBTPManageTestPlanRepo',           method: 'findByTpIdIn' }],
+  'getTestType':         [{ repo: 'ISOBTPSchedSolnConfigRepo',          method: 'findAll' }],
+  'getTaskName':         [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findDistinctTaskName' }],
+  'getNewtestplanName':  [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findDistinctNewTPName' }],
+  'getCloudRelease':     [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findDistinctCloudRelease' }],
+  'getConfigByTestType': [{ repo: 'ISOBTPSchedSolnConfigRepo',          method: 'findByTestType' }],
+  'updateConfig':        [{ repo: 'ISOBTPSchedSolnConfigRepo',          method: 'findByTestType' },
+                          { repo: 'ISOBTPSchedSolnConfigRepo',          method: 'save' }],
+  'createTask':          [{ repo: 'ISOBTPManageTestPlanRepo',           method: 'findByStepProcessNameAndStepProcessId' },
+                          { repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findByTaskName' },
+                          { repo: 'ISOBTPSchedSolnTaskRepo',            method: 'save' },
+                          { repo: 'ISOBTPSchedSolnNewtpAttrRepo',       method: 'save' }],
+  'updateTask':          [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findById' },
+                          { repo: 'ISOBTPSchedSolnTaskRepo',            method: 'save' }],
+  'deleteScheduledTask': [{ repo: 'ISOBTPSchedSolnTaskRepo',            method: 'findById' },
+                          { repo: 'ISOBTPSchedSolnTaskRepo',            method: 'save' }],
+  'getTaskGroupConfig':  [{ repo: 'ISOBTPSchedSolnTaskGroupConfigRepo', method: 'findByTaskName' }],
+};
+
+function augmentNodes(nodes) {
+  const result = [];
+  nodes.forEach(node => {
+    result.push(node);
+    const sc = shortClassName(node.class);
+    const isImpl = sc.endsWith('ServiceImplementation') || sc.endsWith('ServiceImpl') || sc === 'ScheduleService';
+    if (isImpl) {
+      const repos = SVC_TO_REPO[node.method];
+      if (repos) repos.forEach(r => result.push({
+        depth: node.depth + 1,
+        class: 'com.sap.iscoper.i_scoper3_schedulling_solutions.repository.' + r.repo,
+        method: r.method,
+        ts: node.ts,
+        synthetic: true
+      }));
+    }
+  });
+  return result;
+}
+
+// ─── Tabs ───────────────────────────────────────────────────────────────────
+function showTab(name) {
+  const names = ['dynamic','tests','spoon','json'];
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === 'tab-' + name);
+  });
+}
+
+// ─── Tests tab ─────────────────────────────────────────────────────────────
+let allTests = [];
+
+async function pollTests() {
+  if (!liveMode) return;
+  try {
+    // test events come from the Spring Boot runner at 9090, not the Java trace server
+    const r = await fetch(window.location.origin + '/api/tests',
+      { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return;
+    if (!r.ok) return;
+    const data = await r.json();
+    if (JSON.stringify(data) !== JSON.stringify(allTests)) {
+      allTests = data;
+      renderTests();
+    }
+  } catch(e) {}
+}
+
+function renderTests() {
+  const grid = document.getElementById('testsGrid');
+  if (!allTests.length) return;
+
+  const running = allTests.filter(t => t.status === 'running').length;
+  const passed  = allTests.filter(t => t.status === 'passed').length;
+  const failed  = allTests.filter(t => t.status === 'failed').length;
+  const lbl = document.getElementById('testsRunning');
+  lbl.textContent = running
+    ? `▶ ${running} running`
+    : `${passed} passed  ${failed > 0 ? '/ ' + failed + ' failed' : ''}`;
+  lbl.style.color = failed ? 'var(--warn)' : running ? 'var(--accent2)' : 'var(--green)';
+
+  grid.innerHTML = allTests.map(t => {
+    // collect API names for this test from traces
+    const apiNames = allTraces
+      .filter(tr => tr.test === t.name)
+      .map(tr => tr.uri.split('/').pop().split('?')[0])
+      .filter((v,i,a) => a.indexOf(v) === i)
+      .join(', ');
+    const count = allTraces.filter(tr => tr.test === t.name).length;
+    return `
+      <div class="test-row ${t.status || 'pending'}" onclick="filterByTest('${escH(t.name)}')">
+        <span class="test-badge ${t.status || 'pending'}">${(t.status || 'pending').toUpperCase()}</span>
+        <span class="test-name">${escH(t.name)}</span>
+        ${count ? `<span class="test-count">${count} APIs</span>` : ''}
+        ${apiNames ? `<span class="test-apis" title="${escH(apiNames)}">${escH(apiNames)}</span>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function filterByTest(testName) {
+  // Switch to Dynamic Trace tab and highlight only that test's traces
+  showTab('dynamic');
+  const filtered = allTraces.filter(t => t.test === testName);
+  if (filtered.length) {
+    selectTrace(filtered[0].id);
+    toast(`Showing ${filtered.length} traces for ${testName}`);
+  }
+}
+
+// ─── Spoon ──────────────────────────────────────────────────────────────────
+async function runSpoon() {
+  const sv    = document.getElementById('spoonServer').value.trim().replace(/\/$/, '');
+  const cls   = document.getElementById('spoonClass').value.trim();
+  const meth  = document.getElementById('spoonMethod').value.trim();
+  const cont  = document.getElementById('spoonContainer');
+  cont.innerHTML = '<div class="empty-state"><div class="empty-icon" style="animation:spin 1s linear infinite">⌛</div><div class="empty-title">Analyzing…</div></div>';
+
+  try {
+    const url = `${sv}/spoon?class=${encodeURIComponent(cls)}&method=${encodeURIComponent(meth)}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' — make sure /spoon endpoint is enabled in TraceWebServer');
+    const node = await r.json();
+    cont.innerHTML = renderSpoonNode(node, 0);
+    toast('Spoon analysis complete');
+  } catch(e) {
+    cont.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">⚠</div>
+        <div class="empty-title">Analysis Failed</div>
+        <div class="empty-sub">${escH(e.message)}<br><br>
+          <small>Make sure SpoonCallGraphAnalyzer is wired into TraceWebServer<br>
+          and your app is running with -Dagent.target.packages set correctly.</small>
+        </div>
+      </div>`;
+  }
+}
+
+function renderSpoonNode(node, depth) {
+  if (!node) return '';
+  const color = DEPTH_COLORS[Math.min(depth, DEPTH_COLORS.length - 1)];
+  const short = shortClassName(node.class);
+  const indent = buildIndent(depth);
+  const http = node.httpMethod ? `<span style="font-size:9px;color:var(--accent2);margin-right:4px">@${escH(node.httpMethod)}</span>` : '';
+  const note = node.note ? `<span style="font-size:9px;color:var(--warn)">${escH(node.note)}</span>` : '';
+  const children = (node.children || []).map(c => renderSpoonNode(c, depth + 1)).join('');
+  return `
+    <div class="tree-node">
+      ${indent}
+      <div class="node-content">
+        <div class="depth-marker" style="background:${color}"></div>
+        ${http}
+        <span class="node-method" style="color:${color}">${escH(node.method)}<span class="node-parens">()</span></span>
+        <span class="node-class">${escH(short)}</span>
+        ${note}
+      </div>
+    </div>
+    ${children}`;
+}
+
+// ─── Utilities ───────────────────────────────────────────────────────────────
+function toggleDb(id) {
+  const el  = document.getElementById(id);
+  const btn = el.previousElementSibling;
+  if (!el) return;
+  const hidden = el.classList.toggle('hidden');
+  const base = btn.textContent.replace(/^[🗄📖✏️ ]+/, '').split(' — ')[0];
+  btn.textContent = (hidden ? '🗄 ' : '🗄 ') + base
+    + (hidden ? ' — tap to see details' : ' — tap to hide');
+}
+
+async function clearTraces() {
+  try {
+    await fetch(serverUrl + '/clear');
+    allTraces = [];
+    allTests = [];
+    selectedId = null;
+    renderSidebar();
+    document.getElementById('testsGrid').innerHTML =
+      '<div class="empty-state" style="height:200px"><div class="empty-icon">🧪</div><div class="empty-title">Cleared</div></div>';
+    document.getElementById('treeContainer').innerHTML =
+      '<div class="empty-state"><div class="empty-icon">⚡</div><div class="empty-title">Cleared</div></div>';
+    toast('Traces cleared');
+  } catch(e) { toast('Could not reach server'); }
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function escH(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────────
+if (new URLSearchParams(location.search).get("autoconnect")) { connect(); } else { startPolling(); }
+</script>
+</body>
+</html>
